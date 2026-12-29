@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Flight and Fight — Flight Combat Prototype</title>
+<style>
+  :root { color-scheme: dark; --cyan:#8ff5ff; --green:#9dff9b; --red:#ff7777; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; width:100%; height:100%; overflow:hidden; background:#78b9e8; font-family:Consolas,Monaco,monospace; }
+  canvas { display:block; }
+  #hud { position:fixed; inset:0; pointer-events:none; color:var(--cyan); text-shadow:0 1px 3px #001c2a, 0 0 7px #007f9b; }
+  .panel { background:linear-gradient(135deg,rgba(0,20,29,.54),rgba(0,15,24,.24)); border:1px solid rgba(143,245,255,.55); padding:9px 12px; clip-path:polygon(0 0, calc(100% - 12px) 0,100% 12px,100% 100%,12px 100%,0 calc(100% - 12px)); }
+  #readouts { position:absolute; top:18px; left:18px; display:flex; gap:10px; }
+  .metric { min-width:105px; }
+  .label { font-size:10px; letter-spacing:2px; opacity:.78; }
+  .value { font-size:23px; margin-top:3px; }
+  #heading { position:absolute; top:18px; left:50%; transform:translateX(-50%); min-width:170px; text-align:center; }
+  #target { position:absolute; top:18px; right:18px; min-width:190px; text-align:right; }
+  #reticle { position:absolute; left:50%; top:48%; width:50px; height:50px; transform:translate(-50%,-50%); border:1px solid rgba(143,245,255,.75); border-radius:50%; }
+  #reticle:before,#reticle:after { content:""; position:absolute; background:var(--cyan); opacity:.8; }
+  #reticle:before { width:70px; height:1px; left:-11px; top:24px; }
+  #reticle:after { width:1px; height:70px; top:-11px; left:24px; }
+  #lock { position:absolute; top:calc(48% + 42px); left:50%; transform:translateX(-50%); text-align:center; font-size:12px; letter-spacing:2px; min-width:220px; }
+  #lockbar { width:160px; height:5px; margin:7px auto 0; background:rgba(0,20,30,.5); border:1px solid rgba(143,245,255,.65); }
+  #lockfill { height:100%; width:0%; background:var(--green); box-shadow:0 0 8px var(--green); }
+  #weapons { position:absolute; bottom:18px; left:18px; line-height:1.7; }
+  #radarWrap { position:absolute; right:18px; bottom:18px; width:178px; }
+  #radar { display:block; width:150px; height:150px; margin:6px auto 0; border:1px solid rgba(143,245,255,.7); border-radius:50%; background:rgba(0,23,31,.53); }
+  #radarTitle { text-align:center; font-size:10px; letter-spacing:2px; }
+  #status { position:absolute; left:50%; bottom:18px; transform:translateX(-50%); text-align:center; font-size:11px; white-space:nowrap; }
+  #help { position:absolute; left:18px; top:104px; font-size:10px; line-height:1.6; color:#e4fbff; opacity:.8; }
+  #overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(5,20,30,.38); color:#eaffff; z-index:5; }
+  #card, #gameOverCard { width:min(560px,calc(100vw - 30px)); padding:24px; background:rgba(5,20,30,.92); border:1px solid #70ddec; box-shadow:0 15px 60px #00131e; }
+  #gameOverCard { display:none; }
+  h1 { margin:0 0 8px; font-size:28px; letter-spacing:4px; color:#9df7ff; }
+  p { line-height:1.5; color:#c7e9ed; font-size:13px; }
+  button { background:#123e4a; border:1px solid #8ff5ff; color:#eaffff; padding:10px 16px; font:inherit; cursor:pointer; }
+  button:hover { background:#1b5b68; }
+  #gamepadInfo { color:#a4ffac; font-size:12px; margin:12px 0; }
+  #warning { color:#ffd18b; font-size:11px; }
+  @media(max-width:650px){ #readouts{gap:4px;left:8px;top:8px}.metric{min-width:75px}.value{font-size:17px}#heading{top:75px}#target{right:8px;top:8px}#radarWrap{right:8px;bottom:8px;width:140px}#radar{width:120px;height:120px}#help{top:75px;left:8px} }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div id="readouts">
+    <div class="panel metric"><div class="label">AIRSPEED</div><div class="value"><span id="speed">000</span></div><div class="label">KTS</div></div>
+    <div class="panel metric"><div class="label">ALTITUDE</div><div class="value"><span id="alt">0000</span></div><div class="label">M</div></div>
+  </div>
+  <div id="heading" class="panel"><div class="label">HEADING</div><div class="value"><span id="hdg">000</span>°</div></div>
+  <div id="target" class="panel"><div class="label">TARGET</div><div class="value" id="targetName">— NONE —</div><div class="label" id="targetRange">NO TRACK</div></div>
+  <div id="reticle"></div>
+  <div id="lock"><span id="lockText"></span><div id="lockbar"><div id="lockfill"></div></div></div>
+  <div id="weapons" class="panel"><div class="label">WEAPONS</div><div>GUN <span id="gunState">READY</span> · <span id="bullets">100</span> ROUNDS</div><div>MISSILES <span id="missiles">3</span></div></div>
+  <div id="radarWrap" class="panel"><div id="radarTitle">TACTICAL RADAR</div><canvas id="radar" width="150" height="150"></canvas></div>
+  <div id="help">ATTACK 3: STICK = PITCH / YAW · THROTTLE SLIDER = SPEED<br>TRIGGER = GUN · BUTTON 2 = MISSILE<br>KEYBOARD: WASD / ARROWS · SPACE = GUN · M = MISSILE · SHIFT/CTRL = THROTTLE</div>
+  <div id="status">SANDBOX · 3 HOSTILES IN AREA</div>
+</div>
+<div id="overlay"><div id="card">
+  <h1>FLIGHT AND FIGHT</h1>
+  <p>Arcade flight-combat sandbox. Fly with your Logitech Attack 3, track the three hostile aircraft, and hold a target in your sight for two seconds to acquire missile lock.</p>
+  <div id="gamepadInfo">Waiting for controller… Connect the joystick, then press any button.</div>
+  <p><b>Flight:</b> stick left/right = yaw · stick forward/back = pitch. Hold pitch to fly upside down or complete a loop. Banking is automatic when turning. Use the throttle slider if detected, or Shift/Ctrl on the keyboard.</p>
+  <p><b>Weapons:</b> trigger = machine gun (100 rounds) · button 2 / M = missile (3 available, after 2-second lock). If both run out, the game ends once your remaining shots hit or expire. Keyboard: WASD or arrow keys.</p>
+  <p><b>Survival:</b> avoid the ground, mountains, and other aircraft. After a game over, retry for a fresh flight.</p>
+  <p id="warning">Tip: click Start, then click the game once if the browser needs focus. If the stick axes feel reversed, use the keyboard first; axis calibration can be added next.</p>
+  <button id="startBtn">START FLIGHT</button>
+</div><div id="gameOverCard">
+  <h1 id="gameOverTitle">GAME OVER</h1>
+  <p id="gameOverReason"></p>
+  <button id="retryBtn">RETRY</button>
+</div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const $ = id => document.getElementById(id);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x82c5ed);
+scene.fog = new THREE.Fog(0x9acde8, 900, 4200);
+const camera = new THREE.PerspectiveCamera(68, innerWidth/innerHeight, .1, 7000);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight); renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xd9f2ff,0x536447,2.0));
+const sun = new THREE.DirectionalLight(0xfff3d7,2.2); sun.position.set(-500,900,400); sun.castShadow=true; scene.add(sun);
+
+const mat = (color, roughness=.8) => new THREE.MeshStandardMaterial({color,roughness,flatShading:true});
+const groundMat=mat(0x66834b), mountainMat=mat(0x718b91), mountainDark=mat(0x526c77), playerMat=mat(0xd7e5eb,.55), enemyMat=mat(0xc65c48,.55), glassMat=new THREE.MeshStandardMaterial({color:0x2a6575,metalness:.25,roughness:.2});
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(12000,12000,1,1),groundMat); ground.rotation.x=-Math.PI/2; ground.position.y=-30; ground.receiveShadow=true; scene.add(ground);
+// Low-poly mountain silhouettes around the play area.
+const mountains=[];
+for(let i=0;i<28;i++){
+  const a=i/28*Math.PI*2, r=3600+Math.random()*500, h=180+Math.random()*360, w=260+Math.random()*300;
+  const geo=new THREE.ConeGeometry(w,h,5); const m=new THREE.Mesh(geo,i%3===0?mountainDark:mountainMat); m.position.set(Math.cos(a)*r,h/2-25,Math.sin(a)*r); m.rotation.y=Math.random()*Math.PI; scene.add(m);
+  mountains.push({x:m.position.x,z:m.position.z,height:h,radius:w,rotation:m.rotation.y});
+}
+// Sparse terrain patches add scale without becoming obstacles.
+for(let i=0;i<90;i++){
+ const x=(Math.random()-.5)*6000,z=(Math.random()-.5)*6000;
+ const patch=new THREE.Mesh(new THREE.CircleGeometry(35+Math.random()*80,7),mat(i%2?0x718b50:0x788e55)); patch.rotation.x=-Math.PI/2; patch.position.set(x,-28,z); scene.add(patch);
+}
+
+function makeJet(color, scale=1){
+ const g=new THREE.Group();
+ const body=new THREE.Mesh(new THREE.ConeGeometry(.55,4.2,5),mat(color,.55)); body.rotation.x=Math.PI/2; body.scale.set(1,1,1); g.add(body);
+ const nose=new THREE.Mesh(new THREE.ConeGeometry(.55,1.1,5),mat(color,.5)); nose.rotation.x=-Math.PI/2; nose.position.z=-2.35; g.add(nose);
+ const wingGeo=new THREE.BufferGeometry();
+ const verts=new Float32Array([-0.45,0,.35,-3.1,0,.75,-.45,0,1.25, .45,0,.35,3.1,0,.75,.45,0,1.25]);
+ wingGeo.setAttribute('position',new THREE.BufferAttribute(verts,3)); wingGeo.setIndex([0,1,2,3,5,4]); wingGeo.computeVertexNormals();
+ const wings=new THREE.Mesh(wingGeo,new THREE.MeshStandardMaterial({color,side:THREE.DoubleSide,flatShading:true})); g.add(wings);
+ const tail=new THREE.Mesh(new THREE.BoxGeometry(.12,1.05,.65),mat(color)); tail.position.set(0,.48,1.35); g.add(tail);
+ const canopy=new THREE.Mesh(new THREE.SphereGeometry(.43,6,5),glassMat); canopy.scale.set(.75,.55,1.35); canopy.position.set(0,.35,-.45); g.add(canopy);
+ g.scale.setScalar(scale); g.traverse(o=>{if(o.isMesh){o.castShadow=true;}}); return g;
+}
+const player=makeJet(0xe0e8e8,13.5); scene.add(player); player.position.set(0,350,0);
+const enemies=[];
+for(let i=0;i<3;i++){
+ const mesh=makeJet([0xc65c48,0xd0a34d,0x8c6bc1][i],11.25); scene.add(mesh);
+ const a=i*2.094+0.5; enemies.push({mesh,id:i+1,angle:a,radius:520+Math.random()*220,alt:260+Math.random()*260,phase:Math.random()*6.28,speed:45+Math.random()*25,turn:0,alive:true,fire:Math.random()*4});
+}
+const bullets=[], missiles=[], enemyShots=[];
+const bulletGeo=new THREE.SphereGeometry(2.4,5,5), bulletMat=new THREE.MeshBasicMaterial({color:0xffe69a});
+const missileGeo=new THREE.ConeGeometry(2.3,12,5), missileMat=new THREE.MeshStandardMaterial({color:0xdce5e9,metalness:.3});
+function addBullet(){const b=new THREE.Mesh(bulletGeo,bulletMat); b.position.copy(player.position); const dir=new THREE.Vector3(0,0,-1).applyQuaternion(player.quaternion); b.position.addScaledVector(dir,48); b.userData.vel=dir.multiplyScalar(850); b.userData.life=1.8; scene.add(b); bullets.push(b);}
+function addMissile(target){const m=new THREE.Mesh(missileGeo,missileMat); m.position.copy(player.position); m.quaternion.copy(player.quaternion); const dir=new THREE.Vector3(0,0,-1).applyQuaternion(player.quaternion); m.position.addScaledVector(dir,48); m.userData.target=target; m.userData.vel=dir.multiplyScalar(320); m.userData.life=8; scene.add(m); missiles.push(m);}
+function addEnemyShot(e){const b=new THREE.Mesh(bulletGeo,new THREE.MeshBasicMaterial({color:0xff5b43})); b.position.copy(e.mesh.position); const d=player.position.clone().sub(b.position).normalize(); b.userData.vel=d.multiplyScalar(270); b.userData.life=5; scene.add(b); enemyShots.push(b);}
+
+const explosions=[], explosionGeo=new THREE.IcosahedronGeometry(1,1);
+function addExplosion(position){
+ const group=new THREE.Group(), materials=[
+   new THREE.MeshBasicMaterial({color:0xfff2ad,transparent:true,depthWrite:false}),
+   new THREE.MeshBasicMaterial({color:0xff6a16,transparent:true,depthWrite:false}),
+   new THREE.MeshBasicMaterial({color:0xffc247,transparent:true,depthWrite:false})
+ ];
+ const core=new THREE.Mesh(explosionGeo,materials[0]); group.add(core);
+ const particles=[];
+ for(let i=0;i<18;i++){
+   const mesh=new THREE.Mesh(explosionGeo,materials[1+i%2]);
+   const velocity=new THREE.Vector3(Math.random()-.5,Math.random()-.5,Math.random()-.5).normalize().multiplyScalar(35+Math.random()*65);
+   mesh.scale.setScalar(3+Math.random()*5); group.add(mesh); particles.push({mesh,velocity});
+ }
+ group.position.copy(position); scene.add(group); explosions.push({group,core,particles,materials,age:0});
+}
+function updateExplosions(dt){
+ for(let i=explosions.length-1;i>=0;i--){
+   const e=explosions[i]; e.age+=dt; const progress=Math.min(e.age/.9,1);
+   e.core.scale.setScalar(5+35*Math.sin(progress*Math.PI));
+   for(const p of e.particles)p.mesh.position.addScaledVector(p.velocity,dt);
+   for(const material of e.materials)material.opacity=1-progress;
+   if(progress>=1){scene.remove(e.group);for(const material of e.materials)material.dispose();explosions.splice(i,1);}
+ }
+}
+
+const forward=new THREE.Vector3(0,0,-1), up=new THREE.Vector3(0,1,0); let yaw=0,pitch=0,roll=0,speed=190,throttle=0.45,lockTime=0,locked=null,gunCooldown=0,missileCooldown=0,elapsed=0,started=false;
+let bulletAmmo=100,missileAmmo=3;
+let gamepadIndex=null; const keys={}; let fireHeld=false,missilePressed=false;
+window.addEventListener('keydown',e=>{keys[e.code]=true;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault(); if(e.code==='KeyM')missilePressed=true;});
+window.addEventListener('keyup',e=>{keys[e.code]=false;});
+window.addEventListener('gamepadconnected',e=>{gamepadIndex=e.gamepad.index; $('gamepadInfo').textContent='Controller detected: '+e.gamepad.id;});
+window.addEventListener('gamepaddisconnected',()=>{gamepadIndex=null;$('gamepadInfo').textContent='Controller disconnected — keyboard controls still work.';});
+function dz(v){return Math.abs(v)<.12?0:(Math.abs(v)-.12)/.88*Math.sign(v);}
+function readInput(){let x=0,y=0,fire=!!keys.Space,missile=missilePressed,thr=0;
+ if(keys.KeyA||keys.ArrowLeft)x-=1;if(keys.KeyD||keys.ArrowRight)x+=1;if(keys.KeyW||keys.ArrowUp)y-=1;if(keys.KeyS||keys.ArrowDown)y+=1;
+ if(keys.ShiftLeft||keys.ShiftRight)thr+=1;if(keys.ControlLeft||keys.ControlRight)thr-=1;
+ const pads=navigator.getGamepads?navigator.getGamepads():[]; const gp=(gamepadIndex!==null&&pads[gamepadIndex])?pads[gamepadIndex]:pads.find(p=>p);
+ if(gp){gamepadIndex=gp.index; if(Math.abs(gp.axes[0]||0)>.02||Math.abs(gp.axes[1]||0)>.02){x=dz(gp.axes[0]||0);y=dz(gp.axes[1]||0);} fire=fire||!!gp.buttons[0]?.pressed; missile=missile||!!gp.buttons[1]?.pressed;
+   // Attack 3 throttle is commonly exposed as a later axis; accept a slider or extra axis when present.
+   const extra=(gp.axes.length>2)?gp.axes[2]:null; if(extra!==null&&Math.abs(extra)>.04)thr+=-extra;
+   if(gp.buttons[2]?.pressed)thr+=1;if(gp.buttons[3]?.pressed)thr-=1;
+ }
+ return {x:THREE.MathUtils.clamp(x,-1,1),y:THREE.MathUtils.clamp(y,-1,1),fire,missile,thr};
+}
+
+const clock=new THREE.Clock();
+function showEndScreen(title,reason){
+ started=false; clock.stop();
+ $('gameOverTitle').textContent=title;
+ $('gameOverReason').textContent=reason;
+ $('card').style.display='none'; $('gameOverCard').style.display='block'; $('overlay').style.display='flex';
+ $('retryBtn').style.display=title==='GAME OVER'?'':'none';
+ if(title==='GAME OVER')$('retryBtn').focus();
+}
+function gameOver(reason){showEndScreen('GAME OVER',reason);}
+function winGame(){showEndScreen('YOU WIN','All hostiles destroyed. Starting a new flight...');setTimeout(restartFlight,3000);}
+
+const collisionRadius=8;
+const aircraftPoints=[
+ ...[-3.1,-2,-1,0,1,2,3.1].map(x=>new THREE.Vector3(x,0,.75).multiplyScalar(13.5)),
+ ...[-2.9,-1.45,0,1.4,2.1].map(z=>new THREE.Vector3(0,0,z).multiplyScalar(13.5))
+];
+function terrainCollision(previousPosition,previousQuaternion){
+ const steps=Math.max(1,Math.ceil(previousPosition.distanceTo(player.position)/collisionRadius));
+ for(let i=0;i<=steps;i++){
+   const fraction=i/steps, position=previousPosition.clone().lerp(player.position,fraction);
+   const orientation=previousQuaternion.clone().slerp(player.quaternion,fraction);
+   for(const localPoint of aircraftPoints){
+     const point=localPoint.clone().applyQuaternion(orientation).add(position);
+     if(point.y-collisionRadius<=ground.position.y)return 'You hit the ground.';
+     for(const mountain of mountains){
+       const x=point.x-mountain.x,z=point.z-mountain.z,y=point.y+25;
+       if(y < -collisionRadius || y > mountain.height+collisionRadius ||
+          Math.hypot(x,z)>mountain.radius+collisionRadius)continue;
+       const apothem=mountain.radius*Math.cos(Math.PI/5);
+       const margin=collisionRadius*Math.hypot(1,apothem/mountain.height);
+       let inside=true;
+       for(let side=0;side<5;side++){
+         const angle=mountain.rotation+(side+.5)*Math.PI*2/5;
+         if(x*Math.sin(angle)+z*Math.cos(angle)>apothem*(1-y/mountain.height)+margin){inside=false;break;}
+       }
+       if(inside)return 'You hit a mountain.';
+     }
+   }
+ }
+ return null;
+}
+
+function update(dt){elapsed+=dt; const input=readInput();
+ const previousPosition=player.position.clone(), previousQuaternion=player.quaternion.clone();
+ yaw-=input.x*1.05*dt; pitch=THREE.MathUtils.euclideanModulo(pitch+input.y*.9*dt+Math.PI,Math.PI*2)-Math.PI;
+ // Automatic bank follows yaw input, with smooth recovery to level.
+ const desiredRoll=THREE.MathUtils.clamp(-input.x*.62,-.62,.62); roll=THREE.MathUtils.damp(roll,desiredRoll,2.8,dt);
+ throttle=THREE.MathUtils.clamp(throttle+input.thr*.55*dt,0,1); speed=THREE.MathUtils.damp(speed,85+throttle*360,1.2,dt);
+ const qYaw=new THREE.Quaternion().setFromAxisAngle(up,yaw), qPitch=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),pitch), qRoll=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,0,1),roll);
+ player.quaternion.copy(qYaw).multiply(qPitch).multiply(qRoll);
+ const dir=forward.clone().applyQuaternion(player.quaternion); player.position.addScaledVector(dir,speed*dt); player.position.y=Math.min(player.position.y,1800);
+ const terrainHit=terrainCollision(previousPosition,previousQuaternion);
+ if(terrainHit){gameOver(terrainHit);return;}
+ // Keep world scenery centered around player while preserving its distant horizon.
+ ground.position.x=player.position.x; ground.position.z=player.position.z;
+
+ let best=null,bestDot=.965;
+ for(const e of enemies){if(!e.alive)continue;
+   const previousEnemyPosition=e.mesh.position.clone();
+   e.phase+=dt*(.25+e.speed/240); e.angle+=dt*(.12+Math.sin(e.phase)*.04);
+   const desired=new THREE.Vector3(player.position.x+Math.cos(e.angle)*e.radius, e.alt+Math.sin(e.phase*1.4)*90, player.position.z+Math.sin(e.angle)*e.radius);
+   const toPlayer=player.position.clone().sub(e.mesh.position); const distance=toPlayer.length();
+   // A loose pursuit component mixed with orbiting flight.
+   if(distance<900){desired.lerp(player.position.clone().add(new THREE.Vector3(Math.sin(e.phase)*240,Math.cos(e.phase*.7)*120,Math.cos(e.phase)*240)),.24);}
+   const to=desired.sub(e.mesh.position); const desiredDir=to.normalize(); const currentDir=new THREE.Vector3(0,0,-1).applyQuaternion(e.mesh.quaternion); currentDir.lerp(desiredDir,Math.min(1,dt*.65)).normalize();
+   e.mesh.position.addScaledVector(currentDir,e.speed*dt); e.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,-1),currentDir);
+   const relativeStart=previousPosition.clone().sub(previousEnemyPosition);
+   const relativeEnd=player.position.clone().sub(e.mesh.position);
+   const relativeTravel=relativeEnd.clone().sub(relativeStart);
+   const fraction=relativeTravel.lengthSq()>0?THREE.MathUtils.clamp(-relativeStart.dot(relativeTravel)/relativeTravel.lengthSq(),0,1):0;
+   if(relativeStart.addScaledVector(relativeTravel,fraction).length()<=75){gameOver('You collided with another aircraft.');return;}
+   e.fire-=dt;if(e.fire<=0&&distance<1050){addEnemyShot(e);e.fire=3+Math.random()*3;}
+   const rel=e.mesh.position.clone().sub(player.position), d=rel.length(), dot=dir.dot(rel.normalize());
+   if(dot>bestDot&&d<1450){bestDot=dot;best=e;}
+ }
+ locked=best;
+ if(locked){lockTime=Math.min(2,lockTime+dt);}else{lockTime=Math.max(0,lockTime-dt*1.8);}
+ $('targetName').textContent=locked?'HOSTILE '+locked.id:'— NONE —'; $('targetRange').textContent=locked?Math.round(player.position.distanceTo(locked.mesh.position))+' M · '+(lockTime>=2?'LOCKED':'TRACKING'):'NO TRACK';
+ $('lockText').textContent=lockTime>=2?'MISSILE LOCK':(locked?'ACQUIRING TARGET':''); $('lockfill').style.width=(lockTime/2*100)+'%';
+ $('reticle').style.borderColor=lockTime>=2?'#9dff9b':'rgba(143,245,255,.75)';
+ gunCooldown-=dt; if(input.fire&&bulletAmmo>0&&gunCooldown<=0){addBullet();bulletAmmo--;gunCooldown=.095;}
+ $('gunState').textContent=bulletAmmo===0?'EMPTY':(input.fire?'FIRING':'READY'); $('bullets').textContent=bulletAmmo;
+ missileCooldown-=dt; if(input.missile&&missileAmmo>0&&lockTime>=2&&locked&&missileCooldown<=0){addMissile(locked);missileAmmo--;missileCooldown=1.2;lockTime=0;}
+ $('missiles').textContent=missileAmmo;
+ missilePressed=false;
+ function moveProjectiles(arr,dt,hitEnemy=false){for(let i=arr.length-1;i>=0;i--){const b=arr[i];b.userData.life-=dt;if(b.userData.target&&b.userData.target.alive){const aim=b.userData.target.mesh.position.clone().sub(b.position).normalize();b.userData.vel.lerp(aim.multiplyScalar(480),Math.min(1,dt*1.8));b.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),b.userData.vel.clone().normalize());}b.position.addScaledVector(b.userData.vel,dt);
+   if(hitEnemy){for(const e of enemies){if(e.alive&&b.position.distanceTo(e.mesh.position)<66){e.alive=false;scene.remove(e.mesh);addExplosion(e.mesh.position);b.userData.life=0;break;}}}
+   if(b.position.distanceTo(player.position)>3000)b.userData.life=0;if(b.userData.life<=0){scene.remove(b);arr.splice(i,1);}
+ }}
+ moveProjectiles(bullets,dt,true);moveProjectiles(missiles,dt,true);moveProjectiles(enemyShots,dt,false);updateExplosions(dt);
+ const hostilesRemaining=enemies.filter(e=>e.alive).length;
+ if(hostilesRemaining===0){winGame();return;}
+ if(bulletAmmo===0&&missileAmmo===0){
+   if(bullets.length===0&&missiles.length===0){gameOver('You ran out of ammunition.');return;}
+   $('status').textContent='OUT OF AMMO · SHOTS IN FLIGHT';
+ }else{
+   $('status').textContent='SANDBOX · '+hostilesRemaining+' HOSTILE'+(hostilesRemaining===1?'':'S')+' IN AREA';
+ }
+ // Third-person chase camera, slightly above and behind the aircraft.
+ const camOffset=new THREE.Vector3(0,65,185).applyQuaternion(player.quaternion); const desiredCam=player.position.clone().add(camOffset); camera.position.lerp(desiredCam,1-Math.exp(-4*dt)); camera.up.copy(up).applyQuaternion(player.quaternion); const look=player.position.clone().add(dir.clone().multiplyScalar(115)); camera.lookAt(look);
+ // HUD values.
+ const heading=yaw+(Math.cos(pitch)<0?Math.PI:0);
+ $('speed').textContent=String(Math.round(speed*1.35)).padStart(3,'0'); $('alt').textContent=String(Math.max(0,Math.round(player.position.y))).padStart(4,'0'); let headingDegrees=(THREE.MathUtils.radToDeg(heading)%360+360)%360; $('hdg').textContent=String(Math.round(headingDegrees)%360).padStart(3,'0');
+ drawRadar(heading);
+}
+function drawRadar(heading){const c=$('radar'),ctx=c.getContext('2d'),w=c.width,h=c.height,cx=w/2,cy=h/2;ctx.clearRect(0,0,w,h);ctx.strokeStyle='rgba(143,245,255,.38)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(cx,cy,69,0,Math.PI*2);ctx.moveTo(cx,5);ctx.lineTo(cx,145);ctx.moveTo(5,cy);ctx.lineTo(145,cy);ctx.stroke();ctx.beginPath();ctx.arc(cx,cy,34,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#9dff9b';ctx.beginPath();ctx.moveTo(cx,cy-6);ctx.lineTo(cx-5,cy+5);ctx.lineTo(cx+5,cy+5);ctx.closePath();ctx.fill();
+ const angle=-heading;for(const e of enemies){if(!e.alive)continue;const rel=e.mesh.position.clone().sub(player.position);const rx=rel.x*Math.cos(angle)-rel.z*Math.sin(angle),rz=rel.x*Math.sin(angle)+rel.z*Math.cos(angle);const scale=.075;let x=cx+rx*scale,y=cy+rz*scale;const d=Math.hypot(x-cx,y-cy);if(d>65){x=cx+(x-cx)/d*65;y=cy+(y-cy)/d*65;}ctx.fillStyle=e===locked?'#9dff9b':'#ff7777';ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();ctx.fillStyle='#eaffff';ctx.font='9px Consolas';ctx.fillText(String(e.id),x+6,y-5);}}
+function animate(){if(!started)return;requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);update(dt);renderer.render(scene,camera);}
+function startFlight(){$('overlay').style.display='none';started=true;clock.start();animate();}
+function restartFlight(){sessionStorage.setItem('flightAndFightRetry','1');location.reload();}
+$('startBtn').addEventListener('click',startFlight);
+$('retryBtn').addEventListener('click',restartFlight);
+if(sessionStorage.getItem('flightAndFightRetry')==='1'){sessionStorage.removeItem('flightAndFightRetry');startFlight();}
+window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+</script>
+</body>
+</html>
